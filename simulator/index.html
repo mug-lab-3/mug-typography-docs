@@ -8,6 +8,7 @@
 <link rel="canonical" href="https://mug-typography.muglab3.com/simulator/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Mug Typography Simulator (MT Sim)">
+<meta property="og:locale" content="ja_JP">
 <meta property="og:title" content="Mug Typography オンラインシミュレーター (MT Sim)">
 <meta property="og:description" content="ブラウザ上で Mug Typography の Lua スクリプトとテキストアニメーションを作成・プレビューできる無料オンラインシミュレーター。サンプル集の実行やコード補完に対応しています。">
 <meta property="og:url" content="https://mug-typography.muglab3.com/simulator/">
@@ -23,12 +24,15 @@
 <meta name="twitter:image" content="https://mug-typography.muglab3.com/simulator/social-preview.jpg">
 <meta name="twitter:image:alt" content="Mug Typography Simulator (MT Sim)">
 <link rel="icon" type="image/x-icon" href="favicon.ico">
+<link rel="icon" type="image/png" sizes="192x192" href="favicon-192x192.png">
+<link rel="icon" type="image/png" sizes="96x96" href="favicon-96x96.png">
+<link rel="icon" type="image/png" sizes="48x48" href="favicon-48x48.png">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="favicon-16x16.png">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#252526">
-<meta name="mt-simulator-build" content="764244a3be6fdb1c">
+<meta name="mt-simulator-build" content="aebe9b1e1623e4d2">
 <meta name="mt-prelude-url" content="prelude-c0a46723a288.lua">
 <meta name="mt-prelude-drawing-path-url" content="prelude_drawing_path-0f1b7931cb4a.lua">
 <link rel="stylesheet" href="style-00bee200bbaa.css">
@@ -231,6 +235,7 @@
     background: #3c3c3c;
   }
   .app-bar-title {
+    margin: 0;
     font-size: 13px;
     font-weight: 600;
     color: #d4d4d4;
@@ -945,7 +950,7 @@
       aria-label="Menu"
       data-i18n-aria-label="menu.label"
     >☰</button>
-    <span class="app-bar-title">Mug Typography Simulator (MT Sim)</span>
+    <h1 class="app-bar-title">Mug Typography Simulator (MT Sim)</h1>
     <div class="app-bar-language">
       <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.9 6h-2.95a15.7 15.7 0 0 0-1.38-3.56A8.03 8.03 0 0 1 18.9 8zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14A7.9 7.9 0 0 1 4 12c0-.69.1-1.36.26-2h3.38a16.5 16.5 0 0 0 0 4H4.26zm.82 2h2.95c.32 1.25.78 2.45 1.38 3.56A7.99 7.99 0 0 1 5.08 16zm2.95-8H5.08a7.99 7.99 0 0 1 4.33-3.56A15.7 15.7 0 0 0 8.03 8zM12 19.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66a14.7 14.7 0 0 1 0-4h4.68a14.7 14.7 0 0 1 0 4zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95a8.03 8.03 0 0 1-4.33 3.56zM16.36 14a16.5 16.5 0 0 0 0-4h3.38c.16.64.26 1.31.26 2s-.1 1.36-.26 2h-3.38z"/></svg>
       <select id="language-select" data-i18n-aria-label="language.label" aria-label="Language">

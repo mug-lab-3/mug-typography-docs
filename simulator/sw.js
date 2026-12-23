@@ -1,4 +1,4 @@
-const CACHE_NAME = "mt-sim-28863462c901f2b9";
+const CACHE_NAME = "mt-sim-5af962bbc33bddca";
 const PRECACHE_URLS = [
   "./",
   "apple-touch-icon.png",
@@ -117,7 +117,10 @@ const PRECACHE_URLS = [
   "diagnostics/environment_check.lua",
   "diagnostics/shadow_overlap_compare.lua",
   "favicon-16x16.png",
+  "favicon-192x192.png",
   "favicon-32x32.png",
+  "favicon-48x48.png",
+  "favicon-96x96.png",
   "favicon.ico",
   "fonts/Inter-OFL.txt",
   "fonts/Inter-Variable.ttf",
@@ -147,7 +150,7 @@ const PRECACHE_URLS = [
   "web-main-JNAQUSE3.css"
 ];
 const DEVELOPMENT = false;
-const BUILD_ID = "764244a3be6fdb1c";
+const BUILD_ID = "aebe9b1e1623e4d2";
 const CACHE_PREFIX = "mt-sim-";
 const kPrecacheBatchSize = 8;
 const kFixedNameContent = [
