@@ -1,0 +1,1 @@
+const o="/image/gradient_colorspace_oklab.webp",_="/image/gradient_colorspace_okhsl.webp",a="/image/gradient_colorspace_okhsv.webp",e="/image/gradient_colorspace_oklch_short.webp",s="/image/gradient_colorspace_oklch_long.webp",r="/image/gradient_colorspace_linear_rgb.webp";export{o as _,_ as a,a as b,e as c,s as d,r as e};

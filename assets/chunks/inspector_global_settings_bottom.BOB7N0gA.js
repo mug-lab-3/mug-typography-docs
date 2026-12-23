@@ -1,0 +1,1 @@
+const s="/image/transparent_fill_example.webp",t="/image/stroke_join_miter.webp",e="/image/stroke_join_round.webp",_="/image/stroke_join_bevel.webp",o="/image/inspector_global_settings_top.webp",i="/image/inspector_global_settings_middle.webp",a="/image/inspector_global_settings_bottom.webp";export{s as _,t as a,e as b,_ as c,o as d,i as e,a as f};

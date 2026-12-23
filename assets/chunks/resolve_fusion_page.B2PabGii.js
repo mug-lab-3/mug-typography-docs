@@ -1,0 +1,1 @@
+const e="/image/getting-started-walkthrough-poster.webp",t="/video/getting-started-walkthrough.mp4",s="/image/resolve_effect_library_presets.webp",o="/image/resolve_edit_page.webp",_="/image/resolve_fusion_page.webp";export{e as _,t as a,s as b,o as c,_ as d};
