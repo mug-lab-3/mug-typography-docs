@@ -1,4 +1,4 @@
-Target API level: **16**. Lua 5.4 for the Mug Typography plugin. For a plugin below this level (it reports `Needs API N (this build: M)`), use the `lua_api_for_ai.md` bundled with that plugin; do not lower `@api_level` instead.
+Target API level: **17**. Lua 5.4 for the Mug Typography plugin. For a plugin below this level (it reports `Needs API N (this build: M)`), use the `lua_api_for_ai.md` bundled with that plugin; do not lower `@api_level` instead.
 
 ## 0. Reference lookup
 
@@ -187,12 +187,13 @@ ctx.global.shadow = { enabled = true, distance = 0.12 }   -- other shadow fields
 - Gain is `1 + 10 * glow` multiplied into RGBA and clamped at `1.0` per channel (`0.1` -> `2x`, `0.5` -> `6x`, `1.0` -> `11x`). Raising `glow` widens the bright region as well as brightening it, and channels that saturate first push the core toward white.
 - Both act only while blurred: if both blur axes are `0` (or quantize to `0` at `sigma < 0.125 px`, since blur sigma quantizes to the nearest `0.25 px`), `glow` changes nothing.
 - `shadow.glow`: part of the shadow pass (drawn under the text, follows `shadow.distance` / `angle`; set `distance = 0` to center it). Over a dark background with bold strokes (~`0.14 em`), `blur_x = blur_y = 0.06 em` with `glow = 0.2` (faint), `0.4` (clear), `0.8` (strong) reads cleanly; above `0.8` or wider blur floods counters such as the hole of an "o". It composites over the background rather than illuminating it, so light glow over a light background has little contrast.
-- `blur.glow` and `blur.keep_sharp`: `blur.glow` turns the blurred text body into a self-luminous glow. Setting `blur.keep_sharp = true` draws the blurred, glowing text behind every character's sharp text (after shadows and bounding box) while keeping the letterforms crisp.
+- `blur.glow` and `blur.keep_sharp`: `blur.glow` turns the blurred text body into a self-luminous glow. Setting `blur.keep_sharp = true` draws the blurred, glowing light above shadows and the bounding box and underneath every character and shape body, keeping the letterforms crisp.
 
 ### Drawing notes
 
 - Stroke bands: when inner `width > 0`, the inner stroke always clips the outer stroke (`outer_width`), even while the inner color is fully transparent, so `outer_width` sets only the thickness of the outer band.
-- `stroke.order = "fill_over_stroke"`: where a visible fill is drawn, both strokes are clipped out of the glyph interior, so a translucent fill does not show the stroke color under it.
+- `stroke.order` on closed outlines (every glyph, and shape paths whose contours end in `Z` / `close()`): with `"fill_over_stroke"` and `"fill_over_stroke_per_character"` both strokes are drawn only outside the outline, whatever the fill's alpha and even with `ctx.global.fill.transparent = true`. For hollow text whose line runs along both sides of the edge, set `"stroke_over_fill"`.
+- `stroke.order` on open shape paths (lines, curves, and contours that only return to their start without `Z`): the stroke is a plain line, drawn whole over the shape's own fill in every order. With `gap > 0` the fill is still drawn last. In a shape path with both closed and open contours, the order applies, and with the fill on top the strokes keep out of the closed contours only: an open line lying inside one is not drawn, so declare it as a shape of its own.
 - `shadow.angle`: stays fixed on the canvas while the text is scaled, rotated, or projected.
 - Blur amounts: a sigma that changes continuously over time can shimmer slightly because of `0.25 px` quantization.
 - Bounding box: in 2D it follows Global rotation. In 3D its fill and border lie on the Global layout plane and receive the same near-camera depth protection as glyphs, margins and border outlines included.
@@ -216,7 +217,7 @@ Unit vocabulary:
 - `path_units`: normalized local outline coordinates where `1000` units = `1.0` em (`axis=y_down` for paths: positive X is right, positive Y is down).
 - `font_design_units`: font-native design units (`ctx.font.units_per_em`, conversion factor only).
 - `perspective_strength`: `0.0`-`5.0` camera perspective strength (`distancePx = f(perspective) * distance_scale * canvas.height`; larger = camera closer / stronger perspective).
-- `gradient_position`: ratio along the gradient angle across the target bounding box (`0.0`-`1.0` spans edge to edge).
+- `gradient_position`: normalized gradient coordinate across the target bounding box (`0.0`-`1.0` spans edge to edge along `angle` for `linear`, center to edge for `radial`, one full turn from `angle` for `conic`, and box width/height for `center_x` / `center_y`).
 - `ratio`: aspect ratio (`ctx.canvas.aspect_ratio = width / height`, `ctx.canvas.pixel_aspect_ratio`).
 - `px`, `seconds`, `frames`, `fps`: literal physical/time units.
 - `unitless`: dimensionless scalar (`ctx.inputs.numbers`, `z_index`, `shadow.glow`, `blur.glow`, `texture.p1`-`p5`).
@@ -390,10 +391,13 @@ character.fill.color = mt.color.lerp_oklch(redColor, blueColor, t)
 
 ### Gradient coordinates
 
-`ctx.global.gradient.start_position` and `end_position` are ratios along `angle` across the whole text's bounding box *after* 2D transforms (not canvas coordinates):
+`ctx.global.gradient.start_position` and `end_position` are ratios across the whole text's bounding box *after* 2D transforms (or fractions of a full turn when `type == "conic"`):
 
-- `0.0` / `1.0` spans edge to edge of the transformed text bounding box; `0.2` / `0.8` starts 20% inward from each edge.
-- `ctx.global.fill.color` sits at `start_position` and `ctx.global.gradient.end_color` at `end_position`; `start_position > end_position` reverses the ramp (equivalent to rotating `angle` by `180`).
+- `0.0` / `1.0` spans edge to edge (`linear`), center to edge (`radial`), or the full 360 degrees (`conic`). Defaults are `0.2` / `0.8`; set `start_position = 0` and `end_position = 1` for a full-turn `conic` sweep or edge-to-edge `stops`.
+- `type`, `radial_fit`, `center_x`, `center_y`, and `stops` are script-only (no Inspector controls; they reset to defaults each frame):
+  - `type`: `"linear"` (default, along `angle`), `"radial"` (`center_x` / `center_y` default `0.5`, Y-up; `radial_fit`: `"ellipse"` default or `"circle"` using half the longer side), or `"conic"` (clockwise sweep starting at `angle`, hard edge at `angle` unless first and last stops share a color).
+  - `stops` (default `nil`): array of 2-128 `{ t = number, v = { r, g, b, a? } }` with non-decreasing `t` (values outside `0..1` are interpolated at `0` and `1`; coincident `t` makes a hard edge; `ease` is not supported); replaces start color, `end_color`, and `midpoint` within `[start_position, end_position]`, and `mt.color.resolve_fill` returns `stops[1].v`. Read-only on readback (reassign the whole array); assign `nil` to return to two-color mode.
+- Without `stops`, `ctx.global.fill.color` sits at `start_position` and `ctx.global.gradient.end_color` at `end_position`; `start_position > end_position` reverses the ramp in all types.
 - Under 3D projection, the bounding box is measured without 3D-only values (character, part, and Global `yaw`, `pitch`, `z`) or the camera, so moving one character in 3D does not shift other characters' colors. The gradient tilts and turns with the text under `yaw`, `pitch`, and camera orbit/roll, and mirrors when seen from behind. As in 2D, `angle` stays aligned to the canvas axes under 2D rotation, so `rotation` moves text through the gradient.
 - `ctx.global.gradient.color_space` values: `"none"`, `"oklab"`, `"oklch_short"`, `"oklch_long"`, `"okhsl"`, `"okhsv"`, `"linear_rgb"` (`"srgb"` is accepted as `"linear_rgb"`).
 
@@ -401,7 +405,7 @@ character.fill.color = mt.color.lerp_oklch(redColor, blueColor, t)
 
 A texture states what the letters are made of. **Choose one only when the user asked for that look or named a material**; a request to move, time, or arrange text is not a reason to add one. `"none"` is the default and is usually right.
 
-`texture.p1`-`p5` change meaning with `texture.type`. `p1`-`p3` are `0`-`1` (clamped when drawn); unless marked, `p4` is the light angle in degrees on screen (`0` upper left and clockwise, except `metallic_2` `0` straight up and `glitter` / `prism_foil` `0` right) and angles wrap. `p5` is read only where listed. Counts and sizes are measured across `0.75 em` (a shape's longer side) on a ratio scale, written `0->a, 0.5->b, 1->c`. `color` means `texture.color`; where not listed it tints the light added on top of the fill (white = untinted).
+`texture.p1`-`p5` change meaning with `texture.type`. `p1`-`p3` are `0`-`1` (clamped when drawn); unless marked, `p4` is the light angle in degrees on screen (`0` upper left and clockwise, except `metallic_2` `0` straight up and `glitter` / `prism_foil` `0` right) and angles wrap. Patterns do not move with time: animate the angle marked as looping. `p5` is read only where listed. Counts and sizes are measured across `0.75 em` (a shape's longer side) on a ratio scale, written `0->a, 0.5->b, 1->c`. `color` means `texture.color`; where not listed it tints the light added on top of the fill (white = untinted).
 
 - `water_droplet`: `p1` thickness, `p2` roundness, `p3` gloss.
 - `air_cushion`: `p1` inflation, `p2` seal width, `p3` wrinkles.
@@ -415,8 +419,15 @@ A texture states what the letters are made of. **Choose one only when the user a
 - `colored_pencil`: fill = pencil, `color` = paper showing through as scratches. `p1` density (`0` none, `0.5->62` rows, `1->240`), `p2` scratch length (`0` half, `1` double), `p3` light amount (bare band on lit edges; `0` ignores light), `p4` stroke angle, `p5` light direction on screen (`0` upper left, clockwise: `90` upper right, `180` lower right, `270` lower left).
 - `halftone` / `halftone_diamond`: `p1` dot count (`0->1, 0.5->6.3, 1->40`), `p2` dot size (`0` none; dots touch at ~`0.83` for `halftone`, ~`0.67` for `halftone_diamond`), `p3` fade (`0` uniform, `1` shrinks to nothing), `p4` grid angle (`0` diamond lattice / upright squares, `45` square grid), `p5` fade direction (`0` thickens downward, each `90` turns clockwise). `color` = dots.
 - `prism_foil` (holographic sticker; replaces fill with silver tiles): `p1` tile side (`0->0.05, 0.5->0.45, 1->3` times), `p2` hue range (`0` plain silver), `p3` strength (`0` fill only, about `0.63` full foil, higher widens glare), `p4` light angle on screen (does not turn with part), `p5` tile grid angle (`0` = part x axis). `color` = silver tint.
+- `neon_contour` (glowing lines that follow the outline inwards; the rest of the fill turns nearly black): `p1` line spacing, not a count (`0->0.048 em, 0.5->0.024 em, 1->0.012 em`), `p2` line width (`0` no lines, glow only), `p3` glow (`0` lines only), `p4` hue turn towards the inside `0`-`1` (`0` one hue), `p5` phase (degrees; loops, one line spacing inwards per turn). **Fill = light color**, so give it a vivid one; `color` = line cores.
+- `liquid_marble` (inks stirred together): `p1` pattern size, `p2` swirl (`0` plain blobs), `p3` veins (`0` none), `p4` flow (degrees; loops). Fill = main ink, which its deeper and neighboring hues join; `color` = second ink. White or gray fill leaves only shades of gray and `color`.
+- `caustics` (light on a pool floor): `p1` pattern size, `p2` sharpness, `p3` brightness (`0` no light), `p4` flow (degrees; loops). Fill = water; `color` = light.
+- `magma` (dark rock with lava in its cracks; the outline is chipped): `p1` plate size, `p2` crack width, `p3` heat (`0` cold rock, `1` mostly molten), `p4` flow (degrees; loops), `p5` light angle. **Fill = lava**, so give it a vivid red or orange; `color` = rock tint.
+- `embroidery` (badge of slanted stitches with a border): `p1` thread width, `p2` border width (`0` none), `p3` sheen, `p4` light angle, `p5` stitch angle (`0` rising to the right, `45` along the part's x axis). Fill = stitches; `color` = border thread.
+- `opal` (glossy drops with flashing patches): `p1` patch size, `p2` depth of the patches below the surface (they shift further as the part tilts), `p3` hue range (`0` one hue), `p4` corner roundness `0`-`1` (`0` outline unchanged), `p5` light angle. Fill = body; `color` = gloss.
+- `pixel_art` (retro game dots; fill, strokes and shadows all follow the dots): `p1` dot size (`0->48, 0.5->24, 1->12` dots per em), `p2` shading (`0` flat), `p3` dither towards the bottom (`0` none), `p4` weight `0`-`1` (`0.5` original thickness, lower thinner), `p5` dark outline (`0` none, up to `0.5` one dot, above two). Fill = dots; `color` = lit edge.
 
-Pattern angles (`stripe`, `colored_pencil`, `halftone`, `halftone_diamond` `p4`): `0` leans like a stripe rising to the right, `45` runs along the part's x axis, `135` along its y axis. Patterns are centered on each part and move with it. On a character, part, or shape, set `texture.use = true` or the inherited texture stays.
+Pattern angles (`stripe`, `colored_pencil`, `halftone`, `halftone_diamond` `p4`): `0` leans like a stripe rising to the right, `45` runs along the part's x axis, `135` along its y axis. Patterns sit on each part and move with it. On a character, part, or shape, set `texture.use = true` or the inherited texture stays.
 
 ## 7. Paths, text and drawing order
 
@@ -511,16 +522,26 @@ function OnPreLayout(ctx)
 end
 ```
 
+### Ruby (furigana)
+
+Ruby is built into text layout; write ruby notation directly in `ctx.global.text` (and `ctx.global.morph.to_text`) and set `ctx.global.ruby.enabled = true` in `OnPreLayout` instead of laying out reading characters manually.
+
+- Notation: `漢字《かんじ》` attaches a reading to the preceding kanji run (`<< >>` and fullwidth `＜＜ ＞＞` also work). Use `｜` (U+FF5C) to mark an explicit base for non-kanji or partial base runs (`｜ABC《えーびーしー》`, `お｜父《とう》さん`).
+- Mono-ruby for per-character motion: `ctx.chars` lists body characters only, and each ruby character inherits its owning base character's transform, opacity, and style. For per-character animations (wave, scatter, stagger), annotate each kanji separately (`東《とう》京《きょう》`) rather than as one group (`東京《とうきょう》`) so each reading moves with its own kanji.
+- Determining readings: infer readings from context, giving priority to user-specified readings. When a reading is ambiguous (personal names, place names, coined terms, or words with multiple valid readings), confirm the intended reading with the user before finalizing.
+- Auto line spacing: `ctx.global.ruby.auto_line_spacing` (default `true`) adds `max(0, scale + gap)` em to the standard line or column pitch before multiplying by `ctx.global.line_spacing` whenever any non-empty ruby is drawn; set `false` when animating ruby appearance or scale without shifting body lines.
+- Decoration inheritance: `ctx.global.ruby.stroke`, `outer_stroke`, `shadow`, and `texture` (all default `true`) control whether ruby inherits those decorations from its base character; `use_color` / `color` override ruby fill color, `use_stroke_color` / `stroke_color` override inherited inner stroke color, and `use_outer_stroke_color` / `outer_stroke_color` override inherited outer stroke color.
+
 ### Shapes apart from the text
 
 `ctx.shapes:declare({ path?, layer?, parent?, camera? })` (`OnPreLayout` only) returns a 1-based shape number. Read/edit shapes in `OnLayout` via `ctx.shapes[number]` (`ctx.shape_count`), and edit outlines in `OnPath` via `ctx.paths:shape(number)` (which returns a 1-element array starting from the path `OnLayout` left; `ctx.paths:part`, `character`, and `select` reach text only).
 
 - `path`: `MtDrawingPath` (Y-down, `1000` units = `1` em, snapshotted at declaration; omit for empty). Draw around `(0, 0)`, which is the shape's rotation/scale/pivot origin (`mt.svg_path` with `view_box` centers the view box on `(0, 0)`). In `OnLayout`, `ctx.shapes[i].path` starts each frame as the declared path and is edited in place (`assign`, `clear`, `move_to`, etc.; the field cannot be reassigned).
-- `layer`: `"back"` (default, behind text), `"front"` (in front of text), or `"text"` (requires `camera = "text"`: while the text is projected, depth-sorted with text characters, text before shapes on depth ties; while unprojected, right above the text by `z_index`).
+- `layer`: `"back"` (default, underneath text bodies), `"front"` (above text bodies), or `"text"` (requires `camera = "text"`: while the text is projected, depth-sorted with text characters, text underneath shapes on depth ties; while unprojected, right above the text by `z_index`). All layers stack bottom to top as 1. bounding-box shadow, 2. text and shape shadows, 3. bounding-box fill and border, 4. Keep Sharp light, 5. text and shape bodies, so even a `"back"` shape covers text shadows, the bounding box, and Keep Sharp light where it overlaps them; `layer` and `z_index` only order text and shapes against each other and never change the five-stage order. To show text shadows on top of a background shape, place the shape in a separate node underneath.
 - `z_index` (default `0`, set in `OnLayout`): orders shapes within one layer (higher = in front, ties keep declaration order; in projected `"text"` layer, breaks depth ties only). Never crosses layers or depends on `parent`.
 - `parent`: number of an earlier shape (anything else errors; omit for none). Child transforms (`offset_*`, `pivot_*`, `scale`, `stretch_*`, `rotation`, `z`, `yaw`, `pitch`) operate in the parent's transformed space (`0.5, 0.5` sits on the parent's origin; parent `scale = 0` collapses children). Style and `opacity` are not inherited from parent shapes. Only a shape can be a parent.
 - `camera`: `"text"` (the text's `ctx.camera`; `ctx.global` transforms still do not move the shape, and unprojected text keeps the shape flat) or a number from `ctx.cameras:declare()`. Omit (`nil`) for 2D canvas-fixed shapes (`camera = 0` is rejected at declaration, though `ctx.shapes[i].camera` reads back `0`; `z`/`yaw`/`pitch` have no effect without a camera). Children inherit their parent's camera; naming a different camera (including mixing `"text"` and a shared camera number) or adding a camera under a 2D parent raises an error.
-- `ctx.shapes[i].gradient` (`OnLayout`, reset every frame): shape-local linear fill gradient. Defaults: `color_space = "none"`, `end_color = { r = 1, g = 0.5, b = 0, a = 1 }`, `midpoint = 0.5`, `angle = 270`, `start_position = 0.2`, `end_position = 0.8`. Starts from the shape's resolved fill color (disabled when `ctx.global.fill.transparent == true` and `shape.fill.use == false`). Measured on the shape's own frame path before transforms, so it moves, rotates, tilts, and mirrors with the shape (for an unparented, unmirrored, uniformly stretched shape, subtract `rotation` from `angle` to align with canvas axes).
+- `ctx.shapes[i].gradient` (`OnLayout`, reset every frame): shape-local fill gradient (`linear` / `radial` / `conic`, optional `stops`). Defaults: `color_space = "none"`, `type = "linear"`, `radial_fit = "ellipse"`, `end_color = { r = 1, g = 0.5, b = 0, a = 1 }`, `midpoint = 0.5`, `angle = 270`, `start_position = 0.2`, `end_position = 0.8`, `center_x = 0.5`, `center_y = 0.5`, `stops = nil`. Starts from the shape's resolved fill color when `stops` is `nil` (disabled when `ctx.global.fill.transparent == true` and `shape.fill.use == false`). Measured on the shape's own frame path before transforms, so it moves, rotates, tilts, and mirrors with the shape (for an unparented, unmirrored, uniformly stretched shape, subtract `rotation` from `angle` to align with canvas axes).
 - Appearance inheritance: shapes inherit Global `fill`, `stroke`, `shadow`, `blur`, `texture`, and `opacity` (`global.opacity * shape.opacity`). Override unwanted styles on `shape` in `OnLayout`, and fade text via `ctx.chars[i].opacity` when shapes must stay visible.
 - Full-screen sizing: `1` canvas height = `1000 / ctx.font.em_size` path units; `1` canvas width = `(1000 / ctx.font.em_size) * ctx.canvas.aspect_ratio`.
 - Helper compatibility:
@@ -594,7 +615,7 @@ end
 Leading Lua comments configure the simulator and host; they are not runtime API. The header is the unindented `--` lines at the top of the file; the first blank line, indented line, code, or `--[[` ends single-line directive parsing, and directives after that are ignored. The plugin reads only `@api_level`, `@input`, and `@time_independent`; every other directive configures only the simulator.
 
 ```lua
--- @api_level 16
+-- @api_level 17
 -- @duration 5.0           -- the length the script is made for, in seconds
 -- @input number 1 "Amplitude" default=15.0
 ```
@@ -675,7 +696,7 @@ Preserves Inspector transforms and uses fixed-duration transitions. The number i
 -- @MugTypography
 -- @title Staggered Drop
 -- @version 1.0
--- @api_level 16
+-- @api_level 17
 -- @input number 1 "Travel" default=0.15
 --[[ @description
 Letters drop into place and leave downward with staggered timing.
@@ -845,7 +866,7 @@ ctx.font.descent : number [R:layout,path read-only]
  Positive font descent magnitude normalized by canvas height.
 ctx.font.line_height : number [R:layout,path read-only]
  unit=canvas_ratio_length  base=canvas height
- Recommended font line height normalized by canvas height, line gap included. Lines are laid out (ascent + descent) * line_spacing apart, not this far.
+ Recommended font line height normalized by canvas height, line gap included. Lines are laid out (ascent + descent) * line_spacing apart (with max(0, ruby.scale + ruby.gap) em added to the base pitch when ruby is drawn and ctx.global.ruby.auto_line_spacing is true), not this far.
 ctx.font.units_per_em : number [R:layout,path read-only]
  unit=font_design_units  base=em square
  Font design units per em.
@@ -908,9 +929,12 @@ ctx.global.font_name : string [R:all W:pre]
 ctx.global.tracking : number [R:all W:pre]
  unit=em  base=font size (1.0 = 1 em)
  Additional character tracking, added to each character's trailing advance.
+ctx.global.optical_kerning : number [R:all W:pre]
+ unit=unit_interval  neutral=0  range=0..1
+ Optical kerning strength in the range 0 to 1, tightening character spacing from glyph shapes before `tracking` and `margins`. Non-Japanese pairs (such as Latin, digits, ASCII symbols, Cyrillic, and Hangul) and Kanji-Kanji pairs stay unchanged.
 ctx.global.line_spacing : number [R:all W:pre]
  unit=multiplier  neutral=1
- Line spacing multiplier: of the font line height (ctx.font.ascent + ctx.font.descent) in horizontal writing, of 1.2 em between columns in vertical writing.
+ Line spacing multiplier: of the font line height (ctx.font.ascent + ctx.font.descent) in horizontal writing, of 1.2 em between columns in vertical writing. When non-empty ruby is drawn and ctx.global.ruby.auto_line_spacing is true, max(0, ruby.scale + ruby.gap) em is added to that standard pitch before multiplying.
 ctx.global.vertical : boolean [R:all W:pre]
  Whether vertical writing is enabled.
 ctx.global.single_part_glyph : boolean [R:all W:pre]
@@ -926,6 +950,8 @@ ctx.global.margins : number[] [R:all W:pre]
  Per-character margins, added to each character's trailing advance (same unit as `tracking`). Unset indices add nothing; in `OnPreLayout` it has `ctx.meta.limits.max_characters` entries.
 ctx.global.emoji : MtGlobalEmoji [R:all W:pre]
  Emoji placement and font settings. Changing any value rebuilds the layout, so avoid animating them every frame.
+ctx.global.ruby : MtGlobalRuby [R:all W:pre]
+ Ruby (furigana) notation, placement, font, color, and decoration inheritance settings. Changing layout settings rebuilds the layout.
 ctx.global.morph : MtGlobalMorph [R:all W:pre]
  Morph settings, initialized from the Inspector each frame. Values written in OnPreLayout replace the Inspector values for this frame; the Inspector values and keyframes stay unchanged. The start text is ctx.global.text.
 ctx.global.position_x : number [R:all W:pre]
@@ -990,20 +1016,44 @@ ctx.global.fill.transparent : boolean [R:all W:pre]
 ctx.global.gradient.color_space : string [R:all W:pre]
  values=none|okhsv|okhsl|oklab|linear_rgb|srgb|oklch_short|oklch_long
  Gradient mode; none disables the gradient. oklch_short / oklch_long interpolate like CSS oklch with shorter / longer hue. linear_rgb is the space the Inspector shows as sRGB; srgb is accepted as the same value and reads back as linear_rgb.
+ctx.global.gradient.type : string [R:all W:pre]
+ values=linear|radial|conic
+ Gradient type (script-only, default linear): linear (axis along angle), radial (center outward), or conic (clockwise sweep from angle; start_position / end_position map fractions of a full turn, so use 0 and 1 for a full 360-degree sweep).
+ctx.global.gradient.radial_fit : string [R:all W:pre]
+ values=ellipse|circle
+ Radial gradient aspect ratio (script-only, used when type is radial): ellipse fits the bounding box (default) and circle uses half of the longer side.
 ctx.global.gradient.end_color : MtColor [R:all W:pre]
  Gradient end color.
 ctx.global.gradient.midpoint : number [R:all W:pre]
  unit=unit_interval  range=0..1
- Gradient midpoint in the range 0 to 1.
+ Gradient midpoint in the range 0 to 1 (ignored while stops is set).
 ctx.global.gradient.angle : number [R:all W:pre]
  unit=degrees  neutral=0  axis=clockwise_positive  base=0 = left-to-right (+X)
- Gradient angle in degrees; 0 runs left to right and positive rotates clockwise.
+ Gradient angle in degrees for linear and conic types; 0 runs right (+X) and positive rotates clockwise.
 ctx.global.gradient.start_position : number [R:all W:pre]
  unit=gradient_position  base=transformed global bounding box; 0.0-1.0 is the standard range
- Gradient start position relative to the transformed text bounding box; the standard range is 0 to 1.
+ Gradient start position relative to the transformed text bounding box (or full turn for conic); the standard range is 0 to 1.
 ctx.global.gradient.end_position : number [R:all W:pre]
  unit=gradient_position  base=transformed global bounding box; 0.0-1.0 is the standard range
- Gradient end position relative to the transformed text bounding box; the standard range is 0 to 1.
+ Gradient end position relative to the transformed text bounding box (or full turn for conic); the standard range is 0 to 1.
+ctx.global.gradient.center_x : number [R:all W:pre]
+ unit=gradient_position  neutral=0.5  base=bounding box width (0 = left edge, 1 = right edge)
+ Horizontal center for radial and conic gradients relative to the transformed text bounding box (script-only, default 0.5).
+ctx.global.gradient.center_y : number [R:all W:pre]
+ unit=gradient_position  neutral=0.5  axis=y_up  base=bounding box height (0 = bottom edge, 1 = top edge)
+ Vertical center for radial and conic gradients relative to the transformed text bounding box; values grow upward (script-only, default 0.5).
+ctx.global.gradient.stops : MtGradientStop[] [R:all W:pre]
+ Explicit multi-stop array (2 to 128 entries of `{ t = number, v = MtColor }` with non-decreasing `t`; script-only). Entries outside 0 to 1 are interpolated at the edges; `ease` is not supported (rejected in the simulator). Read back read-only; reassign the whole array to update, or assign `nil` to return to two-color mode.
+```
+
+### gradient stop entry
+
+```text
+gradient stop entry.t : number [R:all read-only]
+ unit=gradient_position
+ Stop position along the gradient span (finite and non-decreasing; 0 to 1 is the visible span, values outside are interpolated at 0 and 1, coincident `t` creates a hard edge).
+gradient stop entry.v : MtColor [R:all read-only]
+ Stop color (`r`, `g`, `b` required finite numbers; `a` optional and defaults to 1; each channel clamped to 0 to 1).
 ```
 
 ### ctx.global.stroke
@@ -1024,7 +1074,7 @@ ctx.global.stroke.outer_color : MtColor [R:all W:pre]
  Outer stroke color.
 ctx.global.stroke.order : string [R:all W:pre]
  values=fill_over_stroke|stroke_over_fill|fill_over_stroke_per_character
- Whether fill or stroke is drawn on top. fill_over_stroke_per_character finishes every pass of one character before the next starts.
+ Whether fill or stroke is drawn on top. With the fill on top, the stroke of a closed outline (a glyph, or a path ended with Z) is drawn only outside it, even without a visible fill. The stroke of an open shape path is drawn whole over its own fill in every order, or under it with a gap. fill_over_stroke_per_character finishes every pass of one character before the next starts.
 ctx.global.stroke.join : string [R:all W:pre]
  values=miter_clip|round|bevel
  Stroke corner join style.
@@ -1075,6 +1125,54 @@ ctx.global.emoji.font_name : string [R:all W:pre]
  Custom emoji font, one of ctx.fonts; kept but ignored while use_custom_font is false. An unknown name falls back to the system emoji font.
 ctx.global.emoji.use_outline : boolean [R:all W:pre]
  Whether emoji are drawn from the custom font's outlines as ordinary characters; only applies while use_custom_font is true. Glyphs without an outline, such as color-only ones, draw nothing.
+```
+
+### ctx.global.ruby
+
+```text
+ctx.global.ruby.enabled : boolean [R:all W:pre]
+ Whether ruby notation (Aozora-style double angle brackets and << >>, including fullwidth forms) is parsed and rendered. When false, notation characters are drawn as ordinary text.
+ctx.global.ruby.alignment : string [R:all W:pre]
+ values=distribute|center
+ Ruby alignment when ruby text is narrower than its base characters: "distribute" applies JIS 1:2:1 spacing and "center" centers without extra gaps.
+ctx.global.ruby.position : string [R:all W:pre]
+ values=over|under
+ Side of the base characters where ruby is placed: "over" places above in horizontal mode or right in vertical mode; "under" places below or left.
+ctx.global.ruby.gap : number [R:all W:pre]
+ unit=em  neutral=0  base=font size (1.0 = 1 em)
+ Distance from the em-box contact position toward the ruby side; positive moves ruby away from the base characters.
+ctx.global.ruby.shift : number [R:all W:pre]
+ unit=em  neutral=0  base=font size (1.0 = 1 em)
+ Shift along the writing direction; positive moves right in horizontal mode and down in vertical mode.
+ctx.global.ruby.scale : number [R:all W:pre]
+ unit=multiplier  neutral=0.5  range=0.001..30
+ Ruby font size as a ratio of the body font size.
+ctx.global.ruby.auto_line_spacing : boolean [R:all W:pre]
+ Whether multi-line and multi-column spacing automatically adds max(0, ruby.scale + ruby.gap) em to the standard pitch before multiplying by line_spacing whenever non-empty ruby is drawn.
+ctx.global.ruby.use_custom_font : boolean [R:all W:pre]
+ Whether ruby uses font_name instead of its base character's font.
+ctx.global.ruby.font_name : string [R:all W:pre]
+ Custom ruby font, one of ctx.fonts; kept but ignored while use_custom_font is false.
+ctx.global.ruby.use_color : boolean [R:all W:pre]
+ Whether ruby fill color is overridden by color instead of inheriting from the base character.
+ctx.global.ruby.color : MtColor [R:all W:pre]
+ Ruby fill color used when use_color is true; paints even when Transparent Fill is enabled except for color emoji.
+ctx.global.ruby.stroke : boolean [R:all W:pre]
+ Whether ruby inherits strokes (inner stroke, outer stroke, and stroke gap) from its base character.
+ctx.global.ruby.use_stroke_color : boolean [R:all W:pre]
+ Whether ruby inner stroke color is overridden by stroke_color when stroke is true. Ignored while stroke is false.
+ctx.global.ruby.stroke_color : MtColor [R:all W:pre]
+ Ruby inner stroke color used when both stroke and use_stroke_color are true. Draws nothing when the base character's inner stroke width is zero.
+ctx.global.ruby.outer_stroke : boolean [R:all W:pre]
+ Whether ruby inherits the outer stroke when stroke is true. Ignored while stroke is false.
+ctx.global.ruby.use_outer_stroke_color : boolean [R:all W:pre]
+ Whether ruby outer stroke color is overridden by outer_stroke_color when both stroke and outer_stroke are true. Ignored while either is false.
+ctx.global.ruby.outer_stroke_color : MtColor [R:all W:pre]
+ Ruby outer stroke color used when stroke, outer_stroke, and use_outer_stroke_color are all true. Draws nothing when the base character's outer stroke width is zero.
+ctx.global.ruby.shadow : boolean [R:all W:pre]
+ Whether ruby casts a shadow (inheriting the global shadow and the base character's individual shadow).
+ctx.global.ruby.texture : boolean [R:all W:pre]
+ Whether ruby inherits the fill texture from its base character.
 ```
 
 ### ctx.global.morph
@@ -1313,7 +1411,7 @@ ctx.parts[i].blur : MtBlur [R:layout,path W:layout]
 ```text
 ctx.chars[i].geometry.canvas_origin_x : number [R:layout,path read-only]
  unit=canvas_ratio_position  base=canvas width (0.5 = center)
- Character placement origin X in normalized canvas coordinates.
+ Character placement origin X in normalized canvas coordinates (horizontal advance cell start; may differ from the glyph drawing origin when offset by shaping or optical kerning).
 ctx.chars[i].geometry.canvas_origin_y : number [R:layout,path read-only]
  unit=canvas_ratio_position  axis=y_up  base=canvas height (0.5 = center)
  Character placement origin Y in normalized canvas coordinates.
@@ -1337,10 +1435,10 @@ ctx.chars[i].geometry.bounds_height : number [R:layout,path read-only]
  Pre-transform bounds height (outline box, declared bounds, or blank cell).
 ctx.chars[i].geometry.advance_x : number [R:layout,path read-only]
  unit=canvas_ratio_length  base=canvas width
- Glyph horizontal advance (excludes kerning, tracking, margins; 0 for zero-width space).
+ Glyph horizontal advance (includes optical_kerning; excludes font kerning, tracking, margins; 0 for zero-width space).
 ctx.chars[i].geometry.advance_y : number [R:layout,path read-only]
  unit=canvas_ratio_length  axis=y_up  base=canvas height (downward advance is negative)
- Base vertical advance (downward is negative; excludes tracking and margins; font vertical advance for full-width/vertical-form glyphs, horizontal advance for spaces, outline height + 0.1 em otherwise).
+ Base vertical advance (downward is negative; includes optical_kerning; excludes tracking and margins; font vertical advance for full-width/vertical-form glyphs, horizontal advance for spaces, outline height + 0.1 em otherwise).
 ```
 
 ### ctx.parts[i].geometry
@@ -1438,6 +1536,9 @@ ctx.output.targets_1 : string [R:layout,path read-only]
  Host targets assigned to separation output 1.
 ctx.output.targets_2 : string [R:layout,path read-only]
  Host targets assigned to separation output 2.
+ctx.output.write_on_style : string [R:layout,path W:layout]
+ values=appear|draw_stroke
+ How Write On reveals each unit.
 ctx.output.write_on_mode : string [R:layout,path W:layout]
  values=character|part
  Write-on unit.
@@ -1447,6 +1548,15 @@ ctx.output.write_on_start : number [R:layout,path W:layout]
 ctx.output.write_on_end : number [R:layout,path W:layout]
  unit=unit_interval  range=0..1
  End of the normalized visible write-on range from 0 to 1.
+ctx.output.write_on_overlap : number [R:layout,path W:layout]
+ unit=unit_interval  range=0..1
+ How much units overlap while drawing strokes in Draw Stroke style (1 draws all units together, 0 draws one after another).
+ctx.output.write_on_fill : string [R:layout,path W:layout]
+ values=fade_in|always_visible
+ How fills are shown in Draw Stroke style.
+ctx.output.write_on_fill_fade : number [R:layout,path W:layout]
+ unit=unit_interval  range=0..1
+ Trailing portion of each unit's stroke progress over which its fill fades in when write_on_fill is fade_in.
 ctx.output.reorder_parts : boolean [R:layout,path W:layout]
  Whether parts use writing-direction stroke order for drawing and reveal. It has no effect on single-part characters.
 ctx.output.manual_order_enabled : boolean [R:layout,path W:layout]
@@ -1612,7 +1722,7 @@ ctx.glyphs:set_font_by_text(font_name, text) -> nil [R:pre read-only]
 
 ```text
 ctx.shapes:declare(declaration) -> integer [R:pre read-only]
- Declare one shape ({ path?, layer?, parent?, camera? }) and return its 1-based number. layer: "back" (default) | "front" | "text" (requires camera = "text"). parent: earlier shape number. camera: "text" or a ctx.cameras:declare() number (omit for 2D; children inherit parent's camera, and naming a different camera or adding one under a 2D parent raises an error).
+ Declare one shape ({ path?, layer?, parent?, camera? }) and return its 1-based number. layer: "back" (default) | "front" | "text" (requires camera = "text"); shape bodies always stack above shadows, bounding box, and Keep Sharp light. parent: earlier shape number. camera: "text" or a ctx.cameras:declare() number (omit for 2D; children inherit parent's camera, and naming a different camera or adding one under a 2D parent raises an error).
 ```
 
 ### ctx.shapes[i]
@@ -1674,7 +1784,7 @@ ctx.shapes[i].texture : MtTexture [R:layout,path W:layout]
 ctx.shapes[i].blur : MtBlur [R:layout,path W:layout]
  Script-only individual text blur override (starts from finalized Global blur amounts, glow, and keep_sharp; `use = false`).
 ctx.shapes[i].gradient : MtShapeGradient [R:layout,path W:layout]
- Shape-local linear fill gradient (script-only, reset each frame; default color_space = "none"; moves/turns/tilts with the shape).
+ Shape-local fill gradient (linear/radial/conic, optional stops; script-only, reset each frame; default color_space = "none"; follows shape transforms).
 ctx.shapes[i].path : MtDrawingPath [R:layout read-only]
  The shape outline in normalized em units around the shape position. It is edited in place, for example with `path:assign`, and returns to the declared path every frame.
 ```
@@ -1685,20 +1795,34 @@ ctx.shapes[i].path : MtDrawingPath [R:layout read-only]
 ctx.shapes[i].gradient.color_space : string [R:layout,path W:layout]
  values=none|okhsv|okhsl|oklab|linear_rgb|srgb|oklch_short|oklch_long
  Shape gradient mode; none (the default) disables it. The other values interpolate the same way ctx.global.gradient.color_space does.
+ctx.shapes[i].gradient.type : string [R:layout,path W:layout]
+ values=linear|radial|conic
+ Shape gradient type: linear (default), radial, or conic. Uses the same conventions as ctx.global.gradient.type.
+ctx.shapes[i].gradient.radial_fit : string [R:layout,path W:layout]
+ values=ellipse|circle
+ Radial gradient aspect ratio on the shape's own bounds: ellipse (default) or circle (half of the longer side).
 ctx.shapes[i].gradient.end_color : MtColor [R:layout,path W:layout]
  Shape gradient end color. The start color is the shape's resolved fill color: `fill.color` when `fill.use` is `true`, otherwise the global fill color.
 ctx.shapes[i].gradient.midpoint : number [R:layout,path W:layout]
  unit=unit_interval  range=0..1
- Shape gradient midpoint in the range 0 to 1: where the two colors mix half and half.
+ Shape gradient midpoint in the range 0 to 1: where the two colors mix half and half (ignored while stops is set).
 ctx.shapes[i].gradient.angle : number [R:layout,path W:layout]
  unit=degrees  neutral=0  axis=clockwise_positive  base=0 = left-to-right (+X) of the shape's own path, before its rotation
- Shape gradient angle in degrees on the shape's own path; 0 runs left to right and positive rotates clockwise. It turns with the shape: for a shape with no parent, not mirrored and stretched equally both ways, subtract its `rotation` to keep it on the canvas axes.
+ Shape gradient angle in degrees on the shape's own path for linear and conic types; 0 runs right (+X) and positive rotates clockwise. It turns with the shape: for a shape with no parent, not mirrored and stretched equally both ways, subtract its `rotation` to keep it on the canvas axes.
 ctx.shapes[i].gradient.start_position : number [R:layout,path W:layout]
  unit=gradient_position  base=the bounding box of the shape's own path; 0.0-1.0 is the standard range
- Shape gradient start position relative to the bounding box of the shape's own path; the standard range is 0 to 1.
+ Shape gradient start position relative to the bounding box of the shape's own path (or full turn for conic); the standard range is 0 to 1.
 ctx.shapes[i].gradient.end_position : number [R:layout,path W:layout]
  unit=gradient_position  base=the bounding box of the shape's own path; 0.0-1.0 is the standard range
- Shape gradient end position relative to the bounding box of the shape's own path; the standard range is 0 to 1.
+ Shape gradient end position relative to the bounding box of the shape's own path (or full turn for conic); the standard range is 0 to 1.
+ctx.shapes[i].gradient.center_x : number [R:layout,path W:layout]
+ unit=gradient_position  neutral=0.5  base=the shape's own path width (0 = left edge, 1 = right edge)
+ Horizontal center for radial and conic shape gradients relative to the shape's own bounds (default 0.5).
+ctx.shapes[i].gradient.center_y : number [R:layout,path W:layout]
+ unit=gradient_position  neutral=0.5  axis=y_up  base=the shape's own path height (0 = bottom edge, 1 = top edge)
+ Vertical center for radial and conic shape gradients relative to the shape's own bounds; values grow upward (default 0.5).
+ctx.shapes[i].gradient.stops : MtGradientStop[] [R:layout,path W:layout]
+ Explicit multi-stop array (2 to 128 entries of `{ t = number, v = MtColor }` with non-decreasing `t`; reset to `nil` every frame). Entries outside 0 to 1 are interpolated at the edges; `ease` is not supported (rejected in the simulator). Read back read-only; reassign the whole array to update, or assign `nil` to return to two-color mode.
 ```
 
 ### ctx.cameras
@@ -1761,7 +1885,7 @@ ctx.global.blur / ctx.chars[i].blur / ctx.parts[i].blur / ctx.shapes[i].blur.glo
  unit=unitless  neutral=0  range=0..10
  Glow strength of the blurred text: it brightens the blur into a glow, and a saturated core turns toward white. It has no effect while the text is not blurred (0 = no glow).
 ctx.global.blur / ctx.chars[i].blur / ctx.parts[i].blur / ctx.shapes[i].blur.keep_sharp : boolean [R:all W:pre,layout]
- Whether the text stays sharp while its blur and glow become a light around it: the blurred, glowing text is drawn behind every character's sharp text, after the shadows and the box. It has no effect while the text is not blurred.
+ Whether the element stays sharp while its blur and glow become a light around it: the blurred, glowing light stacks above shadows and the bounding box and underneath every character and shape body. It has no effect while the element is not blurred.
 ```
 
 ### ctx.global.texture / ctx.chars[i].texture / ctx.parts[i].texture / ctx.shapes[i].texture
@@ -1770,7 +1894,7 @@ ctx.global.blur / ctx.chars[i].blur / ctx.parts[i].blur / ctx.shapes[i].blur.kee
 ctx.chars[i].texture / ctx.parts[i].texture / ctx.shapes[i].texture.use : boolean [R:layout,path W:layout]
  Whether this element's own texture is used instead of the inherited one. Not present on ctx.global (writing ctx.global.texture.use raises an error).
 ctx.global.texture / ctx.chars[i].texture / ctx.parts[i].texture / ctx.shapes[i].texture.type : string [R:all W:pre,layout]
- values=none|water_droplet|air_cushion|glitter|iridescent|faceted|stained_glass|metallic|metallic_2|stripe|colored_pencil|halftone|halftone_diamond|prism_foil
+ values=none|water_droplet|air_cushion|glitter|iridescent|faceted|stained_glass|metallic|metallic_2|stripe|colored_pencil|halftone|halftone_diamond|prism_foil|neon_contour|liquid_marble|caustics|magma|embroidery|opal|pixel_art
  Fill material; none paints the plain fill.
 ctx.global.texture / ctx.chars[i].texture / ctx.parts[i].texture / ctx.shapes[i].texture.p1 : number [R:all W:pre,layout]
  unit=unitless
@@ -3169,7 +3293,7 @@ ARGS
 - `options` (`table` default `nil`) `{ level = "global" | "character" | "part" }`
 
 RET (multiple values)
-1. `color` -- `color`: Copy of the resolved solid color, or of `ctx.global.fill.color`, which supplies the starting color for a Global gradient
+1. `color` -- `color`: Copy of the resolved solid color, or of the Global gradient's starting color (`ctx.global.gradient.stops[1].v` when `stops` is set, otherwise `ctx.global.fill.color`)
 2. `string` -- `mode`: `"solid"` / `"gradient"` / `"transparent"`
 3. `number` 0-1 -- `opacity`: Product of `opacity` values across tiers up to `options.level` (default: Global, owning character, and target part), clamped to 0-1
 
