@@ -1,4 +1,4 @@
-const CACHE_NAME = "mt-sim-5cdb2ae9bdaa15d8";
+const CACHE_NAME = "mt-sim-fbee51682c5a0baf";
 const PRECACHE_URLS = [
   "./",
   "apple-touch-icon.png",
@@ -12,7 +12,7 @@ const PRECACHE_URLS = [
   "chunks/chunk-32ENHCGO.js",
   "chunks/chunk-53D5Y5KP.js",
   "chunks/chunk-EMBIDUMY.js",
-  "chunks/chunk-NEBPDHDY.js",
+  "chunks/chunk-HEDJ7IIE.js",
   "chunks/chunk-O77KNO2X.js",
   "chunks/chunk-PL4FEHGS.js",
   "chunks/chunk-SQHAMHPG.js",
@@ -105,7 +105,7 @@ const PRECACHE_URLS = [
   "chunks/typescript-FDPLISRG.js",
   "chunks/typespec-ZE5HP6ZT.js",
   "chunks/vb-LMIOMAR3.js",
-  "chunks/videoRecorder-YPHXPP5J.js",
+  "chunks/videoRecorder-66WUZLVU.js",
   "chunks/vs-NUHZKBGC.js",
   "chunks/vs-SW4XENVA.css",
   "chunks/wgsl-WR6OTZKW.js",
@@ -138,7 +138,7 @@ const PRECACHE_URLS = [
   "manifest.json",
   "monaco-editor.worker-KJXFNTPV.js",
   "pathkit.wasm",
-  "prelude-890ab665bdaa.lua",
+  "prelude-d9b1e9220544.lua",
   "prelude_drawing_path-0f1b7931cb4a.lua",
   "sample-catalog.json",
   "social-preview.jpg",
@@ -146,11 +146,11 @@ const PRECACHE_URLS = [
   "third-party-notices.md",
   "tutorial/inspector_scripting_standard.webp",
   "tutorial/resolve_effect_library_presets.webp",
-  "web-main-DXQZQPAI.js",
-  "web-main-GD5UTJH6.css"
+  "web-main-GD5UTJH6.css",
+  "web-main-HWCMKFQW.js"
 ];
 const DEVELOPMENT = false;
-const BUILD_ID = "f5ffdd8e08964b61";
+const BUILD_ID = "aa128d7f1f4ddbc6";
 const CACHE_PREFIX = "mt-sim-";
 const kPrecacheBatchSize = 8;
 const kFixedNameContent = [

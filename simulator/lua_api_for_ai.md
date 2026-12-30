@@ -1,4 +1,4 @@
-Target API level: **17**. Lua 5.4 for the Mug Typography plugin. For a plugin below this level (it reports `Needs API N (this build: M)`), use the `lua_api_for_ai.md` bundled with that plugin; do not lower `@api_level` instead.
+Target API level: **18**. Lua 5.4 for the Mug Typography plugin. For a plugin below this level (it reports `Needs API N (this build: M)`), use the `lua_api_for_ai.md` bundled with that plugin; do not lower `@api_level` instead.
 
 ## 0. Reference lookup
 
@@ -426,6 +426,7 @@ A texture states what the letters are made of. **Choose one only when the user a
 - `embroidery` (badge of slanted stitches with a border): `p1` thread width, `p2` border width (`0` none), `p3` sheen, `p4` light angle, `p5` stitch angle (`0` rising to the right, `45` along the part's x axis). Fill = stitches; `color` = border thread.
 - `opal` (glossy drops with flashing patches): `p1` patch size, `p2` depth of the patches below the surface (they shift further as the part tilts), `p3` hue range (`0` one hue), `p4` corner roundness `0`-`1` (`0` outline unchanged), `p5` light angle. Fill = body; `color` = gloss.
 - `pixel_art` (retro game dots; fill, strokes and shadows all follow the dots): `p1` dot size (`0->48, 0.5->24, 1->12` dots per em), `p2` shading (`0` flat), `p3` dither towards the bottom (`0` none), `p4` weight `0`-`1` (`0.5` original thickness, lower thinner), `p5` dark outline (`0` none, up to `0.5` one dot, above two). Fill = dots; `color` = lit edge.
+- `resin_charm` (glossy rounded resin with layered hearts, stars and fine glitter inside): `p1` charm size, `p2` charm and glitter amount (`0` resin only), `p3` hue range (`0` monochrome pearl), `p4` puffiness `0`-`1` (`0` flatter, `0.5` soft gloss, `1` high dome), `p5` light angle. Fill = resin body; `color` = gloss and sparkle.
 
 Pattern angles (`stripe`, `colored_pencil`, `halftone`, `halftone_diamond` `p4`): `0` leans like a stripe rising to the right, `45` runs along the part's x axis, `135` along its y axis. Patterns sit on each part and move with it. On a character, part, or shape, set `texture.use = true` or the inherited texture stays.
 
@@ -615,7 +616,7 @@ end
 Leading Lua comments configure the simulator and host; they are not runtime API. The header is the unindented `--` lines at the top of the file; the first blank line, indented line, code, or `--[[` ends single-line directive parsing, and directives after that are ignored. The plugin reads only `@api_level`, `@input`, and `@time_independent`; every other directive configures only the simulator.
 
 ```lua
--- @api_level 17
+-- @api_level 18
 -- @duration 5.0           -- the length the script is made for, in seconds
 -- @input number 1 "Amplitude" default=15.0
 ```
@@ -696,7 +697,7 @@ Preserves Inspector transforms and uses fixed-duration transitions. The number i
 -- @MugTypography
 -- @title Staggered Drop
 -- @version 1.0
--- @api_level 17
+-- @api_level 18
 -- @input number 1 "Travel" default=0.15
 --[[ @description
 Letters drop into place and leave downward with staggered timing.
@@ -929,9 +930,18 @@ ctx.global.font_name : string [R:all W:pre]
 ctx.global.tracking : number [R:all W:pre]
  unit=em  base=font size (1.0 = 1 em)
  Additional character tracking, added to each character's trailing advance.
+ctx.global.kerning_mode : string [R:all W:pre]
+ values=optical|metrics
+ Automatic kerning mode controlled by `optical_kerning`: `"optical"` (default) uses hybrid punctuation (`palt`/`vpal` with fallback) and outline-based kerning; `"metrics"` applies OpenType `palt`+`kern` (horizontal) or `vpal`+`vkrn` (vertical) with fallback for unsupported punctuation.
 ctx.global.optical_kerning : number [R:all W:pre]
  unit=unit_interval  neutral=0  range=0..1
- Optical kerning strength in the range 0 to 1, tightening character spacing from glyph shapes before `tracking` and `margins`. Non-Japanese pairs (such as Latin, digits, ASCII symbols, Cyrillic, and Hangul) and Kanji-Kanji pairs stay unchanged.
+ Automatic kerning strength in the range 0 to 1 for the active `kerning_mode`, applied after `space_width` and before `auto_space`, `tracking`, and `margins`. In `"optical"` mode, punctuation is trimmed position-independently, Kanji-Kanji, Western-Western, and Kanji-Western pairs stay unchanged, and kana tightens against Kanji, Western, and allowed sides of punctuation.
+ctx.global.auto_space : number [R:all W:pre]
+ unit=em  neutral=0  min=0  base=font size (1.0 = 1 em)
+ Automatic spacing in em inserted between adjacent Japanese (Han, Hiragana, Katakana, U+30FC, U+FF70, U+3006) and Western (Latin excluding fullwidth/Roman numerals, ASCII digits) font glyphs in horizontal and vertical writing, applied after `optical_kerning` and before `tracking` and `margins`. Inspector choices map to 0, 0.125, and 0.25. Excluded from `geometry.advance_x` / `advance_y` and ruby runs.
+ctx.global.space_width : number [R:all W:pre]
+ unit=multiplier  neutral=1  min=0
+ Advance multiplier for outline-free Unicode `White_Space` font glyphs (including ASCII and full-width spaces) in horizontal and vertical writing, applied before `optical_kerning`, `auto_space`, `tracking`, and `margins`. Zero-width spaces, custom glyphs, color emoji, spaces with outlines or combining marks, and ruby spaces are unchanged.
 ctx.global.line_spacing : number [R:all W:pre]
  unit=multiplier  neutral=1
  Line spacing multiplier: of the font line height (ctx.font.ascent + ctx.font.descent) in horizontal writing, of 1.2 em between columns in vertical writing. When non-empty ruby is drawn and ctx.global.ruby.auto_line_spacing is true, max(0, ruby.scale + ruby.gap) em is added to that standard pitch before multiplying.
@@ -1435,10 +1445,10 @@ ctx.chars[i].geometry.bounds_height : number [R:layout,path read-only]
  Pre-transform bounds height (outline box, declared bounds, or blank cell).
 ctx.chars[i].geometry.advance_x : number [R:layout,path read-only]
  unit=canvas_ratio_length  base=canvas width
- Glyph horizontal advance (includes optical_kerning; excludes font kerning, tracking, margins; 0 for zero-width space).
+ Glyph horizontal advance (includes space_width and optical/metrics kerning adjustments; excludes strength-0 kerning, auto_space, tracking, margins; 0 for zero-width space).
 ctx.chars[i].geometry.advance_y : number [R:layout,path read-only]
  unit=canvas_ratio_length  axis=y_up  base=canvas height (downward advance is negative)
- Base vertical advance (downward is negative; includes optical_kerning; excludes tracking and margins; font vertical advance for full-width/vertical-form glyphs, horizontal advance for spaces, outline height + 0.1 em otherwise).
+ Base vertical advance (downward is negative; includes space_width and optical/metrics kerning adjustments including vpal/vkrn; excludes auto_space, tracking, margins; font vertical advance for full-width/vertical-form glyphs, horizontal advance for spaces, outline height + 0.1 em otherwise).
 ```
 
 ### ctx.parts[i].geometry
@@ -1894,7 +1904,7 @@ ctx.global.blur / ctx.chars[i].blur / ctx.parts[i].blur / ctx.shapes[i].blur.kee
 ctx.chars[i].texture / ctx.parts[i].texture / ctx.shapes[i].texture.use : boolean [R:layout,path W:layout]
  Whether this element's own texture is used instead of the inherited one. Not present on ctx.global (writing ctx.global.texture.use raises an error).
 ctx.global.texture / ctx.chars[i].texture / ctx.parts[i].texture / ctx.shapes[i].texture.type : string [R:all W:pre,layout]
- values=none|water_droplet|air_cushion|glitter|iridescent|faceted|stained_glass|metallic|metallic_2|stripe|colored_pencil|halftone|halftone_diamond|prism_foil|neon_contour|liquid_marble|caustics|magma|embroidery|opal|pixel_art
+ values=none|water_droplet|air_cushion|glitter|iridescent|faceted|stained_glass|metallic|metallic_2|stripe|colored_pencil|halftone|halftone_diamond|prism_foil|neon_contour|liquid_marble|caustics|magma|embroidery|opal|pixel_art|resin_charm
  Fill material; none paints the plain fill.
 ctx.global.texture / ctx.chars[i].texture / ctx.parts[i].texture / ctx.shapes[i].texture.p1 : number [R:all W:pre,layout]
  unit=unitless
